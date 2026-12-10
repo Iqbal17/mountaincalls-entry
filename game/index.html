@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When the Mountain Calls — The ASCII Roguelike</title>
+<style>
+  /* Layout job: one screen, no scrolling. Map left, always-on panel right,
+     encounter/log strip below. Sized so 1280x800 shows everything large. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #0d1219; color: #e8e2d0;
+    font-family: "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace;
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 14px; overflow: hidden;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-bottom: 2px solid #3d5a73; padding-bottom: 5px;
+  }
+  header h1 { font-size: 27px; letter-spacing: 1px; color: #ffd75e; }
+  header h1 .sub { color: #9fd3e8; font-size: 19px; }
+  header .credit { font-size: 13px; color: #8fa3b8; text-align: right; }
+  #phase-banner {
+    display: none; background: #5b2333; color: #ffd9de; border: 1px solid #e05d75;
+    padding: 5px 12px; font-size: 17px; font-weight: bold; border-radius: 4px;
+  }
+  #phase-banner.show { display: block; }
+  main { display: flex; gap: 12px; flex: 1; min-height: 0; justify-content: center; }
+  #map-wrap {
+    background: #141d29; border: 2px solid #3d5a73; border-radius: 6px;
+    padding: 8px 10px; display: flex; flex-direction: column;
+  }
+  #region-title { font-size: 20px; color: #ffd75e; margin-bottom: 4px; }
+  #region-title .hazard { color: #ff9d6b; font-size: 16px; }
+  #map {
+    font-size: 27px; line-height: 1.02; letter-spacing: 2px;
+    white-space: pre; user-select: none;
+  }
+  /* Tile colours — high contrast so the map reads at thumbnail size. */
+  .t-wall { color: #7d8ea3; } .t-peak { color: #c9d6e8; font-weight: bold; }
+  .t-pine { color: #4ecb71; } .t-trail { color: #d9b878; }
+  .t-rough { color: #9a8f7a; } .t-grass { color: #6fae5e; }
+  .t-river { color: #4db8ff; font-weight: bold; } .t-bridge { color: #e0a458; font-weight: bold; }
+  .t-ice { color: #bfefff; font-weight: bold; } .t-dark { color: #8a7fd6; }
+  .t-chasm { color: #ff6b6b; font-weight: bold; }
+  .t-gear { color: #37f2c8; font-weight: bold; } .t-pickup { color: #ffe28a; }
+  .t-clue { color: #ff9df0; font-weight: bold; } .t-exit { color: #ffd75e; font-weight: bold; }
+  .t-quest { color: #fff3b0; font-weight: bold; background: #7a5b00; }
+  .t-changed { color: #ffffff; font-weight: bold; background: #b02a4a; }
+  .t-enemy { color: #ff5d5d; font-weight: bold; }
+  .t-enemy-weak { color: #ff9d6b; font-weight: bold; }
+  .t-player { color: #10151d; font-weight: bold; background: #ffd75e; border-radius: 2px; }
+  aside {
+    width: 404px; flex: none; background: #141d29; border: 2px solid #3d5a73;
+    border-radius: 6px; padding: 10px 14px; font-size: 16px; line-height: 1.42;
+    overflow: hidden;
+  }
+  aside h2 { font-size: 16px; color: #9fd3e8; letter-spacing: 2px; margin: 7px 0 2px; }
+  aside h2:first-child { margin-top: 0; }
+  aside .big { font-size: 19px; color: #ffd75e; font-weight: bold; }
+  aside .hpbar { color: #ff5d5d; letter-spacing: 1px; }
+  aside .gear-on { color: #37f2c8; } aside .gear-off { color: #5f7085; }
+  aside .clue { color: #ff9df0; font-style: italic; }
+  aside .warn { color: #ff9d6b; font-weight: bold; }
+  aside .legend { font-size: 14.5px; color: #b9c6d4; line-height: 1.5; }
+  #bottom {
+    background: #141d29; border: 2px solid #3d5a73; border-radius: 6px;
+    padding: 8px 14px; min-height: 124px; font-size: 16.5px; line-height: 1.45;
+  }
+  #bottom.encounter { border-color: #e05d75; background: #241722; }
+  #bottom h2 { font-size: 19px; color: #ff8fa3; letter-spacing: 1px; }
+  #bottom .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 26px; margin-top: 3px; }
+  #bottom .choice b { color: #ffd75e; }
+  #bottom .choice .cost { color: #9fd3e8; }
+  #bottom .log { color: #cfe3f2; }
+  #bottom .log .old { color: #7d8ea3; }
+  #bottom .controls { color: #8fa3b8; font-size: 15px; margin-top: 4px; }
+  #outcome {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(8, 11, 16, 0.78);
+  }
+  #outcome.show { display: flex; }
+  #outcome .card {
+    background: #182233; border: 3px solid #ffd75e; border-radius: 10px;
+    padding: 30px 44px; text-align: center; max-width: 760px; font-size: 19px; line-height: 1.6;
+  }
+  #outcome h2 { font-size: 40px; color: #ffd75e; letter-spacing: 2px; }
+  #outcome .art { color: #9fd3e8; white-space: pre; font-size: 17px; line-height: 1.25; }
+  #outcome .stats { color: #e8e2d0; }
+  #outcome .again { color: #8fa3b8; font-size: 16px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>WHEN THE MOUNTAIN CALLS <span class="sub">— the ASCII roguelike</span></h1>
+    <div class="credit">Original ASCII art &amp; code, drawn for this game.<br>No external assets. Works fully offline.</div>
+  </header>
+  <div id="phase-banner"></div>
+  <main>
+    <section id="map-wrap">
+      <div id="region-title"></div>
+      <div id="map" aria-label="ASCII map"></div>
+    </section>
+    <aside id="panel"></aside>
+  </main>
+  <section id="bottom"></section>
+  <div id="outcome"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
